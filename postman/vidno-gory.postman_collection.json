@@ -1,23 +1,9 @@
 {
   "info": {
-    "name": "Видно горы?",
-    "description": "Все эндпоинты API. Перед запуском: docker compose up. Адрес сервера в переменной коллекции baseUrl.\nЗапросы по id берут peakId и reportId, их заполняют запросы «Создать вершину» и «Создать наблюдение». Коллекцию можно запускать целиком через Run collection, сколько угодно раз.",
+    "name": "Видно горы? (End-term)",
+    "description": "Все 24 эндпоинта API. Перед запуском: docker compose up. Адрес в переменной baseUrl.\nКоллекция сама регистрирует двух пользователей, сохраняет токены, проходит CRUD наблюдений, проверяет права и ошибки, а в конце удаляет созданные аккаунты. Можно запускать целиком (Run collection) сколько угодно раз.\nПапка 8 (вершины) требует админа: см. её описание.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
-  "variable": [
-    {
-      "key": "baseUrl",
-      "value": "http://localhost:8080"
-    },
-    {
-      "key": "peakId",
-      "value": "1"
-    },
-    {
-      "key": "reportId",
-      "value": "1"
-    }
-  ],
   "item": [
     {
       "name": "1. Сервис",
@@ -43,7 +29,40 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"статус 200\", () => pm.response.to.have.status(200));"
+                  "pm.test(\"статус 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"база на связи\", () => pm.expect(pm.response.json().status).to.eql(\"ok\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Сводка за сегодня",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/today",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "today"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json();",
+                  "pm.test(\"8 районов и итог по городу\", () => {",
+                  "  pm.expect(d.districts).to.have.lengthOf(8);",
+                  "  pm.expect(d.city).to.have.property(\"verdict\");",
+                  "});"
                 ]
               }
             }
@@ -52,7 +71,450 @@
       ]
     },
     {
-      "name": "2. Районы",
+      "name": "2. Регистрация и вход",
+      "item": [
+        {
+          "name": "Регистрация",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{username}}\",\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// новый пользователь на каждый запуск коллекции",
+                  "const n = Date.now().toString().slice(-7);",
+                  "pm.collectionVariables.set(\"username\", \"gory_\" + n);",
+                  "pm.collectionVariables.set(\"email\", \"gory_\" + n + \"@example.com\");",
+                  "pm.collectionVariables.set(\"password\", \"gory-pass-\" + n);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 201\", () => pm.response.to.have.status(201));",
+                  "const d = pm.response.json();",
+                  "pm.test(\"есть токен, пароль не возвращается\", () => {",
+                  "  pm.expect(d.token).to.be.a(\"string\");",
+                  "  pm.expect(d.user).to.not.have.property(\"password_hash\");",
+                  "  pm.expect(d.user.role).to.eql(\"user\");",
+                  "});",
+                  "pm.collectionVariables.set(\"token\", d.token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Регистрация с занятым username (409)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{username}}\",\n  \"email\": \"other_{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"есть текст ошибки\", () => pm.expect(pm.response.json().error).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Регистрация с коротким паролем (400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"short_pass\",\n  \"email\": \"short@example.com\",\n  \"password\": \"123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"есть текст ошибки\", () => pm.expect(pm.response.json().error).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Вход",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"login\": \"{{username}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json();",
+                  "pm.test(\"есть токен\", () => pm.expect(d.token).to.be.a(\"string\"));",
+                  "pm.collectionVariables.set(\"token\", d.token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Вход с неверным паролем (401)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"login\": \"{{username}}\",\n  \"password\": \"wrong-password\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"есть текст ошибки\", () => pm.expect(pm.response.json().error).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Регистрация второго пользователя",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{username}}_2\",\n  \"email\": \"second_{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Второй пользователь нужен, чтобы проверить права: чужое наблюдение он менять не может."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 201\", () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set(\"token2\", pm.response.json().token);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Профиль",
+      "item": [
+        {
+          "name": "Мой профиль",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"это я\", () => pm.expect(pm.response.json().username).to.eql(pm.collectionVariables.get(\"username\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Выбрать свой район",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"home_district\": \"medeu\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"район сохранён\", () => pm.expect(pm.response.json().home_district.slug).to.eql(\"medeu\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Профиль без токена (401)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"есть текст ошибки\", () => pm.expect(pm.response.json().error).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Профиль с неизвестным районом (400)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"home_district\": \"paris\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"есть текст ошибки\", () => pm.expect(pm.response.json().error).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. Районы",
       "item": [
         {
           "name": "Список районов",
@@ -105,7 +567,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"статус 200\", () => pm.response.to.have.status(200));",
-                  "pm.test(\"есть reports_count\", () => pm.expect(pm.response.json().reports_count).to.be.a(\"number\"));"
+                  "pm.test(\"Медеуский\", () => pm.expect(pm.response.json().name).to.eql(\"Медеуский\"));"
                 ]
               }
             }
@@ -117,14 +579,24 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/districts/bostandyk/reports",
+              "raw": "{{baseUrl}}/districts/medeu/reports?sort=newest&limit=5",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "districts",
-                "bostandyk",
+                "medeu",
                 "reports"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "newest"
+                },
+                {
+                  "key": "limit",
+                  "value": "5"
+                }
               ]
             }
           },
@@ -135,7 +607,41 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"статус 200\", () => pm.response.to.have.status(200));",
-                  "pm.test(\"все из Бостандыкского\", () => pm.response.json().forEach(r => pm.expect(r.district).to.eql(\"bostandyk\")));"
+                  "const d = pm.response.json();",
+                  "pm.test(\"ответ со страницами\", () => {",
+                  "  pm.expect(d).to.have.keys(\"items\", \"page\", \"limit\", \"total\", \"pages\");",
+                  "  pm.expect(d.items).to.be.an(\"array\");",
+                  "});",
+                  "pm.test(\"все из Медеуского\", () => d.items.forEach((r) => pm.expect(r.district).to.eql(\"medeu\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Неизвестный район (404)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/districts/paris",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "districts",
+                "paris"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"есть текст ошибки\", () => pm.expect(pm.response.json().error).to.be.a(\"string\"));"
                 ]
               }
             }
@@ -144,7 +650,7 @@
       ]
     },
     {
-      "name": "3. Вершины",
+      "name": "5. Вершины",
       "item": [
         {
           "name": "Список вершин",
@@ -152,12 +658,18 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/peaks",
+              "raw": "{{baseUrl}}/peaks?sort=-height",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "peaks"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "-height"
+                }
               ]
             }
           },
@@ -167,39 +679,38 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"статус 200\", () => pm.response.to.have.status(200));"
+                  "pm.test(\"статус 200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json();",
+                  "pm.test(\"сначала самая высокая\", () => pm.expect(d[0].height_m).to.be.at.least(d[d.length - 1].height_m));",
+                  "pm.collectionVariables.set(\"peakId\", d[0].id);"
                 ]
               }
             }
           ]
         },
         {
-          "name": "Создать вершину",
+          "name": "Поиск вершины по названию",
           "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
+            "method": "GET",
+            "header": [],
             "url": {
-              "raw": "{{baseUrl}}/peaks",
+              "raw": "{{baseUrl}}/peaks?q=пик&sort=name",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "peaks"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"name\": \"Пик Советов\",\n  \"height_m\": 4317\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "пик"
+                },
+                {
+                  "key": "sort",
+                  "value": "name"
                 }
-              }
+              ]
             }
           },
           "event": [
@@ -208,8 +719,8 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"статус 201\", () => pm.response.to.have.status(201));",
-                  "pm.collectionVariables.set(\"peakId\", pm.response.json().id);"
+                  "pm.test(\"статус 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"в названии есть «пик»\", () => pm.response.json().forEach((p) => pm.expect(p.name.toLowerCase()).to.include(\"пик\")));"
                 ]
               }
             }
@@ -237,165 +748,8 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"статус 200\", () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Изменить вершину",
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/peaks/{{peakId}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "peaks",
-                "{{peakId}}"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"height_m\": 4320\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
                   "pm.test(\"статус 200\", () => pm.response.to.have.status(200));",
-                  "pm.test(\"высота обновилась\", () => pm.expect(pm.response.json().height_m).to.eql(4320));"
-                ]
-              }
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "name": "4. Наблюдения",
-      "item": [
-        {
-          "name": "Список наблюдений",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/reports?visibility=yes&limit=10",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "reports"
-              ],
-              "query": [
-                {
-                  "key": "visibility",
-                  "value": "yes"
-                },
-                {
-                  "key": "limit",
-                  "value": "10"
-                }
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"статус 200\", () => pm.response.to.have.status(200));",
-                  "pm.test(\"только visibility = yes\", () => pm.response.json().forEach(r => pm.expect(r.visibility).to.eql(\"yes\")));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Создать наблюдение",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/reports",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "reports"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"district\": \"medeu\",\n  \"visibility\": \"yes\",\n  \"comment\": \"Видно весь хребет\",\n  \"peak_ids\": [1, {{peakId}}]\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"статус 201\", () => pm.response.to.have.status(201));",
-                  "const r = pm.response.json();",
-                  "pm.collectionVariables.set(\"reportId\", r.id);",
-                  "pm.test(\"привязаны 2 вершины\", () => pm.expect(r.peaks).to.have.lengthOf(2));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Наблюдение по id",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/reports/{{reportId}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "reports",
-                "{{reportId}}"
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"статус 200\", () => pm.response.to.have.status(200));"
+                  "pm.test(\"есть высота\", () => pm.expect(pm.response.json().height_m).to.be.a(\"number\"));"
                 ]
               }
             }
@@ -425,8 +779,263 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"статус 200\", () => pm.response.to.have.status(200));",
-                  "const id = Number(pm.collectionVariables.get(\"reportId\"));",
-                  "pm.test(\"наше наблюдение в списке\", () => pm.expect(pm.response.json().map(r => r.id)).to.include(id));"
+                  "const d = pm.response.json();",
+                  "pm.test(\"ответ со страницами\", () => {",
+                  "  pm.expect(d).to.have.keys(\"items\", \"page\", \"limit\", \"total\", \"pages\");",
+                  "  pm.expect(d.items).to.be.an(\"array\");",
+                  "});",
+                  "pm.test(\"в каждом есть эта вершина\", () => d.items.forEach((r) =>",
+                  "  pm.expect(r.peaks.map((p) => p.id)).to.include(Number(pm.collectionVariables.get(\"peakId\")))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Создать вершину без прав админа (403)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/peaks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "peaks"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Пик Советов\",\n  \"height_m\": 4317\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"есть текст ошибки\", () => pm.expect(pm.response.json().error).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "6. Наблюдения (CRUD)",
+      "item": [
+        {
+          "name": "Создать наблюдение",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reports",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reports"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"district\": \"medeu\",\n  \"visibility\": \"partly\",\n  \"comment\": \"Талгар видно, город в дымке\",\n  \"peak_ids\": [\n    {{peakId}}\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 201\", () => pm.response.to.have.status(201));",
+                  "const d = pm.response.json();",
+                  "pm.test(\"автор — текущий пользователь\", () => pm.expect(d.author.username).to.eql(pm.collectionVariables.get(\"username\")));",
+                  "pm.test(\"вершина привязана\", () => pm.expect(d.peaks).to.have.lengthOf(1));",
+                  "pm.collectionVariables.set(\"reportId\", d.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Наблюдение по id",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/reports/{{reportId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reports",
+                "{{reportId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"то самое\", () => pm.expect(pm.response.json().id).to.eql(Number(pm.collectionVariables.get(\"reportId\"))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Список наблюдений: фильтры и страницы",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/reports?district=medeu&visibility=partly&q=дымке&sort=newest&page=1&limit=5",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reports"
+              ],
+              "query": [
+                {
+                  "key": "district",
+                  "value": "medeu"
+                },
+                {
+                  "key": "visibility",
+                  "value": "partly"
+                },
+                {
+                  "key": "q",
+                  "value": "дымке"
+                },
+                {
+                  "key": "sort",
+                  "value": "newest"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "5"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json();",
+                  "pm.test(\"ответ со страницами\", () => {",
+                  "  pm.expect(d).to.have.keys(\"items\", \"page\", \"limit\", \"total\", \"pages\");",
+                  "  pm.expect(d.items).to.be.an(\"array\");",
+                  "});",
+                  "pm.test(\"фильтр по району и видимости\", () => d.items.forEach((r) => {",
+                  "  pm.expect(r.district).to.eql(\"medeu\");",
+                  "  pm.expect(r.visibility).to.eql(\"partly\");",
+                  "}));",
+                  "pm.test(\"новое наблюдение нашлось\", () => pm.expect(d.items.map((r) => r.id)).to.include(Number(pm.collectionVariables.get(\"reportId\"))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Список наблюдений: по вершине и датам",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/reports?peak={{peakId}}&from=2026-01-01&to=2030-12-31&sort=oldest&limit=3",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reports"
+              ],
+              "query": [
+                {
+                  "key": "peak",
+                  "value": "{{peakId}}"
+                },
+                {
+                  "key": "from",
+                  "value": "2026-01-01"
+                },
+                {
+                  "key": "to",
+                  "value": "2030-12-31"
+                },
+                {
+                  "key": "sort",
+                  "value": "oldest"
+                },
+                {
+                  "key": "limit",
+                  "value": "3"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json();",
+                  "pm.test(\"ответ со страницами\", () => {",
+                  "  pm.expect(d).to.have.keys(\"items\", \"page\", \"limit\", \"total\", \"pages\");",
+                  "  pm.expect(d.items).to.be.an(\"array\");",
+                  "});",
+                  "pm.test(\"сначала старые\", () => {",
+                  "  for (let i = 1; i < d.items.length; i++) pm.expect(d.items[i].created_at >= d.items[i - 1].created_at).to.be.true;",
+                  "});",
+                  "pm.test(\"не больше 3 на странице\", () => pm.expect(d.items.length).to.be.at.most(3));"
                 ]
               }
             }
@@ -440,6 +1049,10 @@
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -454,7 +1067,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"district\": \"medeu\",\n  \"visibility\": \"partly\",\n  \"comment\": \"К вечеру затянуло дымкой\",\n  \"peak_ids\": [\n    1\n  ]\n}",
+              "raw": "{\n  \"district\": \"medeu\",\n  \"visibility\": \"yes\",\n  \"comment\": \"Распогодилось, видно весь хребет\",\n  \"peak_ids\": []\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -469,24 +1082,40 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"статус 200\", () => pm.response.to.have.status(200));",
-                  "pm.test(\"осталась 1 вершина\", () => pm.expect(pm.response.json().peaks).to.have.lengthOf(1));"
+                  "const d = pm.response.json();",
+                  "pm.test(\"изменилось\", () => {",
+                  "  pm.expect(d.visibility).to.eql(\"yes\");",
+                  "  pm.expect(d.peaks).to.have.lengthOf(0);",
+                  "});"
                 ]
               }
             }
           ]
         },
         {
-          "name": "Сводка за сегодня",
+          "name": "Мои наблюдения",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
-              "raw": "{{baseUrl}}/today",
+              "raw": "{{baseUrl}}/me/reports?visibility=yes",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "today"
+                "me",
+                "reports"
+              ],
+              "query": [
+                {
+                  "key": "visibility",
+                  "value": "yes"
+                }
               ]
             }
           },
@@ -496,7 +1125,94 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"статус 200\", () => pm.response.to.have.status(200));"
+                  "pm.test(\"статус 200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json();",
+                  "pm.test(\"ответ со страницами\", () => {",
+                  "  pm.expect(d).to.have.keys(\"items\", \"page\", \"limit\", \"total\", \"pages\");",
+                  "  pm.expect(d.items).to.be.an(\"array\");",
+                  "});",
+                  "pm.test(\"только мои\", () => d.items.forEach((r) => pm.expect(r.author.username).to.eql(pm.collectionVariables.get(\"username\"))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Изменить чужое наблюдение (403)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token2}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reports/{{reportId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reports",
+                "{{reportId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"district\": \"medeu\",\n  \"visibility\": \"no\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"есть текст ошибки\", () => pm.expect(pm.response.json().error).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Удалить чужое наблюдение (403)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token2}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reports/{{reportId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reports",
+                "{{reportId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"есть текст ошибки\", () => pm.expect(pm.response.json().error).to.be.a(\"string\"));"
                 ]
               }
             }
@@ -506,7 +1222,12 @@
           "name": "Удалить наблюдение",
           "request": {
             "method": "DELETE",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/reports/{{reportId}}",
               "host": [
@@ -525,95 +1246,6 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"статус 204\", () => pm.response.to.have.status(204));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Удалить вершину",
-          "request": {
-            "method": "DELETE",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/peaks/{{peakId}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "peaks",
-                "{{peakId}}"
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"статус 204\", () => pm.response.to.have.status(204));"
-                ]
-              }
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "name": "5. Ошибки",
-      "item": [
-        {
-          "name": "Неизвестный район (404)",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/districts/esentai",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "districts",
-                "esentai"
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"статус 404\", () => pm.response.to.have.status(404));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Некорректный id (400)",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/peaks/abc",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "peaks",
-                "abc"
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"статус 400\", () => pm.response.to.have.status(400));"
                 ]
               }
             }
@@ -641,14 +1273,20 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"статус 404\", () => pm.response.to.have.status(404));"
+                  "pm.test(\"статус 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"есть текст ошибки\", () => pm.expect(pm.response.json().error).to.be.a(\"string\"));"
                 ]
               }
             }
           ]
-        },
+        }
+      ]
+    },
+    {
+      "name": "7. Ошибки",
+      "item": [
         {
-          "name": "Вершина с занятым именем (409)",
+          "name": "Создать без токена (401)",
           "request": {
             "method": "POST",
             "header": [
@@ -658,17 +1296,17 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/peaks",
+              "raw": "{{baseUrl}}/reports",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "peaks"
+                "reports"
               ]
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Пик Талгар\",\n  \"height_m\": 4979\n}",
+              "raw": "{\n  \"district\": \"medeu\",\n  \"visibility\": \"yes\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -682,7 +1320,525 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"статус 409\", () => pm.response.to.have.status(409));"
+                  "pm.test(\"статус 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"есть текст ошибки\", () => pm.expect(pm.response.json().error).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Неверный токен (401)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{badToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"есть текст ошибки\", () => pm.expect(pm.response.json().error).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Горы не видно, но указаны вершины (400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reports",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reports"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"district\": \"medeu\",\n  \"visibility\": \"no\",\n  \"peak_ids\": [\n    1\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"есть текст ошибки\", () => pm.expect(pm.response.json().error).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Неизвестный район (400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reports",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reports"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"district\": \"paris\",\n  \"visibility\": \"yes\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"есть текст ошибки\", () => pm.expect(pm.response.json().error).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Лишнее поле (400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reports",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reports"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"district\": \"medeu\",\n  \"visibility\": \"yes\",\n  \"user_id\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"есть текст ошибки\", () => pm.expect(pm.response.json().error).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Сломанный JSON (400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reports",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reports"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"district\": \"medeu\", "
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"есть текст ошибки\", () => pm.expect(pm.response.json().error).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Некорректный id (400)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/reports/abc",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reports",
+                "abc"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"есть текст ошибки\", () => pm.expect(pm.response.json().error).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Неверная сортировка (400)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/reports?sort=random",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reports"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "random"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"есть текст ошибки\", () => pm.expect(pm.response.json().error).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Неверная дата (400)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/reports?from=2026-13-40",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reports"
+              ],
+              "query": [
+                {
+                  "key": "from",
+                  "value": "2026-13-40"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"есть текст ошибки\", () => pm.expect(pm.response.json().error).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Нет такого эндпоинта (404)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/volcanoes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "volcanoes"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"есть текст ошибки\", () => pm.expect(pm.response.json().error).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "8. Админ: вершины",
+      "description": "Только для админа. Сначала зарегистрируйся на сайте, выдай роль командой docker compose exec api node src/scripts/make-admin.js <username>, затем впиши username и пароль в переменные коллекции adminLogin и adminPassword. Пока они пустые, эти запросы пропускаются.",
+      "item": [
+        {
+          "name": "Вход админа",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"login\": \"{{adminLogin}}\",\n  \"password\": \"{{adminPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// эти запросы нужны только админу: заполни adminLogin и adminPassword в Variables",
+                  "if (!pm.variables.get(\"adminLogin\") || !pm.variables.get(\"adminPassword\")) {",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json();",
+                  "pm.test(\"роль admin\", () => pm.expect(d.user.role).to.eql(\"admin\"));",
+                  "pm.collectionVariables.set(\"adminToken\", d.token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Создать вершину",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/peaks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "peaks"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{newPeakName}}\",\n  \"height_m\": 4317\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// эти запросы нужны только админу: заполни adminLogin и adminPassword в Variables",
+                  "if (!pm.variables.get(\"adminLogin\") || !pm.variables.get(\"adminPassword\")) {",
+                  "  pm.execution.skipRequest();",
+                  "}",
+                  "pm.collectionVariables.set(\"newPeakName\", \"Пик Советов \" + Date.now().toString().slice(-5));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 201\", () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set(\"newPeakId\", pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Вершина с занятым именем (409)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/peaks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "peaks"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{newPeakName}}\",\n  \"height_m\": 4000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// эти запросы нужны только админу: заполни adminLogin и adminPassword в Variables",
+                  "if (!pm.variables.get(\"adminLogin\") || !pm.variables.get(\"adminPassword\")) {",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"есть текст ошибки\", () => pm.expect(pm.response.json().error).to.be.a(\"string\"));"
                 ]
               }
             }
@@ -696,6 +1852,10 @@
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
               }
             ],
             "url": {
@@ -719,38 +1879,56 @@
           },
           "event": [
             {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// эти запросы нужны только админу: заполни adminLogin и adminPassword в Variables",
+                  "if (!pm.variables.get(\"adminLogin\") || !pm.variables.get(\"adminPassword\")) {",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"статус 400\", () => pm.response.to.have.status(400));"
+                  "pm.test(\"статус 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"есть текст ошибки\", () => pm.expect(pm.response.json().error).to.be.a(\"string\"));"
                 ]
               }
             }
           ]
         },
         {
-          "name": "Горы не видно, но указаны вершины (400)",
+          "name": "Изменить вершину",
           "request": {
-            "method": "POST",
+            "method": "PATCH",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/reports",
+              "raw": "{{baseUrl}}/peaks/{{newPeakId}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "reports"
+                "peaks",
+                "{{newPeakId}}"
               ]
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"district\": \"turksib\",\n  \"visibility\": \"no\",\n  \"peak_ids\": [\n    1\n  ]\n}",
+              "raw": "{\n  \"height_m\": 4320\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -760,182 +1938,529 @@
           },
           "event": [
             {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// эти запросы нужны только админу: заполни adminLogin и adminPassword в Variables",
+                  "if (!pm.variables.get(\"adminLogin\") || !pm.variables.get(\"adminPassword\")) {",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"статус 400\", () => pm.response.to.have.status(400));"
+                  "pm.test(\"статус 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"высота обновлена\", () => pm.expect(pm.response.json().height_m).to.eql(4320));"
                 ]
               }
             }
           ]
         },
         {
-          "name": "Несуществующая вершина (400)",
+          "name": "Удалить вершину",
           "request": {
-            "method": "POST",
+            "method": "DELETE",
             "header": [
               {
-                "key": "Content-Type",
-                "value": "application/json"
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/reports",
+              "raw": "{{baseUrl}}/peaks/{{newPeakId}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "reports"
+                "peaks",
+                "{{newPeakId}}"
               ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"district\": \"turksib\",\n  \"visibility\": \"yes\",\n  \"peak_ids\": [\n    999\n  ]\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           },
           "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// эти запросы нужны только админу: заполни adminLogin и adminPassword в Variables",
+                  "if (!pm.variables.get(\"adminLogin\") || !pm.variables.get(\"adminPassword\")) {",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"статус 400\", () => pm.response.to.have.status(400));"
+                  "pm.test(\"статус 204\", () => pm.response.to.have.status(204));"
                 ]
               }
             }
           ]
         },
         {
-          "name": "Лишнее поле (400)",
+          "name": "Удалённая вершина (404)",
           "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
+            "method": "GET",
+            "header": [],
             "url": {
-              "raw": "{{baseUrl}}/reports",
+              "raw": "{{baseUrl}}/peaks/{{newPeakId}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "reports"
+                "peaks",
+                "{{newPeakId}}"
               ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"district\": \"turksib\",\n  \"visibility\": \"yes\",\n  \"created_at\": \"2000-01-01\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           },
           "event": [
             {
-              "listen": "test",
+              "listen": "prerequest",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"статус 400\", () => pm.response.to.have.status(400));"
+                  "// эти запросы нужны только админу: заполни adminLogin и adminPassword в Variables",
+                  "if (!pm.variables.get(\"adminLogin\") || !pm.variables.get(\"adminPassword\")) {",
+                  "  pm.execution.skipRequest();",
+                  "}"
                 ]
               }
-            }
-          ]
-        },
-        {
-          "name": "Сломанный JSON (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/reports",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "reports"
-              ]
             },
-            "body": {
-              "mode": "raw",
-              "raw": "{\"district\": \"medeu\", ",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"статус 400\", () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Изменить несуществующее (404)",
-          "request": {
-            "method": "PUT",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/reports/999999",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "reports",
-                "999999"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"district\": \"medeu\",\n  \"visibility\": \"yes\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"статус 404\", () => pm.response.to.have.status(404));"
+                  "pm.test(\"статус 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"есть текст ошибки\", () => pm.expect(pm.response.json().error).to.be.a(\"string\"));"
                 ]
               }
             }
           ]
         }
       ]
+    },
+    {
+      "name": "9. Пароль, выход и удаление аккаунта",
+      "item": [
+        {
+          "name": "Сменить пароль с неверным текущим (403)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "password"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"current_password\": \"wrong-password\",\n  \"new_password\": \"new-pass-123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"есть текст ошибки\", () => pm.expect(pm.response.json().error).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Сменить пароль",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "password"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"current_password\": \"{{password}}\",\n  \"new_password\": \"{{password}}-new\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 204\", () => pm.response.to.have.status(204));",
+                  "pm.collectionVariables.set(\"password\", pm.collectionVariables.get(\"password\") + \"-new\");"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Выход",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "logout"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Токен после выхода (401)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"есть текст ошибки\", () => pm.expect(pm.response.json().error).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Вход с новым паролем",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"login\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 200\", () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set(\"token\", pm.response.json().token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Удалить аккаунт",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Удалить второй аккаунт",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token2}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"password\": \"{{password2}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// у второго пользователя остался исходный пароль",
+                  "pm.collectionVariables.set(\"password2\", pm.collectionVariables.get(\"password\").replace(/-new$/, \"\"));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Вход в удалённый аккаунт (401)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"login\": \"{{username}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"статус 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"есть текст ошибки\", () => pm.expect(pm.response.json().error).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080/api"
+    },
+    {
+      "key": "adminLogin",
+      "value": ""
+    },
+    {
+      "key": "adminPassword",
+      "value": ""
+    },
+    {
+      "key": "username",
+      "value": ""
+    },
+    {
+      "key": "email",
+      "value": ""
+    },
+    {
+      "key": "password",
+      "value": ""
+    },
+    {
+      "key": "password2",
+      "value": ""
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "token2",
+      "value": ""
+    },
+    {
+      "key": "adminToken",
+      "value": ""
+    },
+    {
+      "key": "badToken",
+      "value": "not-a-real-token"
+    },
+    {
+      "key": "peakId",
+      "value": ""
+    },
+    {
+      "key": "reportId",
+      "value": ""
+    },
+    {
+      "key": "newPeakId",
+      "value": ""
+    },
+    {
+      "key": "newPeakName",
+      "value": ""
     }
   ]
 }
