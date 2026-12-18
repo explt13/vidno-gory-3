@@ -1,7 +1,7 @@
 const express = require('express');
-const { District, Report } = require('../models');
+const { District } = require('../models');
 const { HttpError, wrap } = require('../helpers');
-const { reportInclude, reportToJson, reportOrder } = require('../reportView');
+const { listReports } = require('./reports');
 
 const router = express.Router();
 
@@ -21,15 +21,11 @@ router.get('/:slug', wrap(async (req, res) => {
   res.json({ slug: district.slug, name: district.name, reports_count: reportsCount });
 }));
 
-// все наблюдения района
+// наблюдения района, с теми же фильтрами и страницами, что /reports
 router.get('/:slug/reports', wrap(async (req, res) => {
   const district = await loadDistrict(req.params.slug);
-  const reports = await Report.findAll({
-    where: { district_id: district.id },
-    include: reportInclude,
-    order: reportOrder,
-  });
-  res.json(reports.map(reportToJson));
+  const { district: ignored, ...query } = req.query;
+  res.json(await listReports(query, { district_id: district.id }));
 }));
 
 module.exports = router;

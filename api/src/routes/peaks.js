@@ -1,10 +1,16 @@
 const express = require('express');
-const { UniqueConstraintError } = require('sequelize');
+const { Op, UniqueConstraintError } = require('sequelize');
 const { Peak } = require('../models');
 const { HttpError, wrap, parseId, onlyFields } = require('../helpers');
-const { reportInclude, reportToJson, reportOrder } = require('../reportView');
+const { requireAdmin } = require('../auth');
+const { listReports } = require('./reports');
 
 const router = express.Router();
+const SORTS = {
+  '-height': [['height_m', 'DESC']],
+  height: [['height_m', 'ASC']],
+  name: [['name', 'ASC']],
+};
 
 function checkName(name) {
   if (typeof name !== 'string' || !name.trim() || name.trim().length > 64) {
@@ -33,8 +39,17 @@ async function saveUnique(fn) {
   }
 }
 
+// поиск по названию и сортировка, вершин мало, поэтому без страниц
 router.get('/', wrap(async (req, res) => {
-  res.json(await Peak.findAll({ order: [['height_m', 'DESC']] }));
+  const sort = req.query.sort === undefined ? '-height' : req.query.sort;
+  if (!SORTS[sort]) throw new HttpError(400, `sort: одно из ${Object.keys(SORTS).join(', ')}`);
+
+  const where = {};
+  if (req.query.q !== undefined && String(req.query.q).trim()) {
+    const q = String(req.query.q).trim().slice(0, 64).replace(/[\\%_]/g, '\\$&');
+    where.name = { [Op.iLike]: `%${q}%` };
+  }
+  res.json(await Peak.findAll({ where, order: SORTS[sort] }));
 }));
 
 router.get('/:id', wrap(async (req, res) => {
@@ -44,11 +59,10 @@ router.get('/:id', wrap(async (req, res) => {
 // наблюдения, в которых эту вершину было видно
 router.get('/:id/reports', wrap(async (req, res) => {
   const peak = await loadPeak(parseId(req.params.id));
-  const reports = await peak.getReports({ include: reportInclude, order: reportOrder, joinTableAttributes: [] });
-  res.json(reports.map(reportToJson));
+  res.json(await listReports({ ...req.query, peak: peak.id }));
 }));
 
-router.post('/', wrap(async (req, res) => {
+router.post('/', requireAdmin, wrap(async (req, res) => {
   const body = req.body || {};
   onlyFields(body, ['name', 'height_m']);
   checkName(body.name);
@@ -58,7 +72,7 @@ router.post('/', wrap(async (req, res) => {
   res.status(201).json(peak);
 }));
 
-router.patch('/:id', wrap(async (req, res) => {
+router.patch('/:id', requireAdmin, wrap(async (req, res) => {
   const id = parseId(req.params.id);
   const body = req.body || {};
   onlyFields(body, ['name', 'height_m']);
@@ -77,7 +91,7 @@ router.patch('/:id', wrap(async (req, res) => {
   res.json(peak);
 }));
 
-router.delete('/:id', wrap(async (req, res) => {
+router.delete('/:id', requireAdmin, wrap(async (req, res) => {
   const id = parseId(req.params.id);
   const deleted = await Peak.destroy({ where: { id } });
   if (!deleted) throw new HttpError(404, `вершина ${id} не найдена`);

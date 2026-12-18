@@ -1,14 +1,21 @@
 const express = require('express');
 const { sequelize } = require('./models');
 const { HttpError } = require('./helpers');
+const { loadUser } = require('./auth');
 
 const app = express();
-app.use(express.json());
+app.disable('x-powered-by');
+app.use(express.json({ limit: '20kb' }));
 
-app.use('/districts', require('./routes/districts'));
-app.use('/peaks', require('./routes/peaks'));
-app.use('/reports', require('./routes/reports'));
-app.use('/', require('./routes/stats'));
+const api = express.Router();
+api.use(loadUser);
+api.use('/auth', require('./routes/auth'));
+api.use('/me', require('./routes/me'));
+api.use('/districts', require('./routes/districts'));
+api.use('/peaks', require('./routes/peaks'));
+api.use('/reports', require('./routes/reports'));
+api.use('/', require('./routes/stats'));
+app.use('/api', api);
 
 app.use((req, res) => {
   res.status(404).json({ error: `нет такого эндпоинта: ${req.method} ${req.path}` });
@@ -20,6 +27,9 @@ app.use((err, req, res, next) => {
   }
   if (err.type === 'entity.parse.failed') {
     return res.status(400).json({ error: 'кривой JSON в теле запроса' });
+  }
+  if (err.type === 'entity.too.large') {
+    return res.status(413).json({ error: 'слишком большое тело запроса' });
   }
   console.error(err);
   res.status(500).json({ error: 'ошибка на сервере' });
